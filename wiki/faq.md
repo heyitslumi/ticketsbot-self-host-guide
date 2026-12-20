@@ -24,19 +24,17 @@ RUST_LOG: trace
 
 ## 4. How do I update the bot?
 
-There are environment variables used in the `docker-compose.yaml` file that allows you to change which image the bot runs on. The current `docker-compose.yaml` file already using the latest available images of the bot's containers.
+There are environment variables used in the `docker-compose.yaml` file that allow you to change which image each service runs on. This guide pins known-working commit tags published under the [TicketsBot-cloud Packages](https://github.com/orgs/TicketsBot-cloud/packages) registry (built from the [TicketsBot-cloud Repositories](https://github.com/orgs/TicketsBot-cloud/repositories)).
 
-You might be able to find a newer image for the respective repositories/packages on the [TicketsBot Packages](https://github.com/orgs/TicketsBot/packages) page but it's highly unlikely.
+To update to newer commits, check the [TicketsBot-cloud Packages](https://github.com/orgs/TicketsBot-cloud/packages) page and update the corresponding image tags (and `DASHBOARD_COMMIT_HASH`) in your `.env` or `docker-compose.yaml`, along with any new database schema changes from [`TicketsBot-cloud/database`](https://github.com/TicketsBot-cloud/database).
 
-If you instead look in the [TicketsBot v2 Packages](https://github.com/orgs/TicketsBot-cloud/packages) page and you'll probably find some newer images, this guide already uses one of them (aka `ghcr.io/ticketsbot-cloud/worker:v2.8.0`) as it supports the "branding" environment variables without asking you to recompile the bot yourself.
-
-If neither of those have newer images, you will have to fork the respective repositories, compile and update the `docker-compose.yaml` or `.env` to those compiled images.
+If a repository does not publish a newer container image for the commit you want, you can fork or clone it from [TicketsBot-cloud](https://github.com/orgs/TicketsBot-cloud/repositories), build the image yourself, and point `docker-compose.yaml` or `.env` to your compiled image.
 
 ## 5. How do I get rid of the `ticketsbot.net` branding?
 
 This shouldn't be a problem now as this guide has been updated to use a newer image that already allows you to change the branding.
 
-Prior to [V2 PR#4](https://github.com/TicketsBot-cloud/worker/pull/4) and [Guide PR#8](https://github.com/DanPlayz0/ticketsbot-self-host-guide/pull/8), the only way to remove the original branding, required that you have knowledge of how to compile GoLang, Rust, and Svelte. Allowing you to change the branding in the bot's [source code](https://github.com/TicketsBot) and recompile the bot and update those image hashes in `docker-compose.yaml` or `.env` file and then re-run the bot.
+Prior to [V2 PR#4](https://github.com/TicketsBot-cloud/worker/pull/4) and [Guide PR#8](https://github.com/DanPlayz0/ticketsbot-self-host-guide/pull/8), removing the original branding required editing the bot's [source code](https://github.com/orgs/TicketsBot-cloud/repositories), recompiling the services, and updating the image tags in `docker-compose.yaml` or `.env`.
 
 ## 6. I want anyone to be able to use the dashboard, how do I do that?
 

@@ -6,15 +6,93 @@ This is a guide to self host the [Tickets bot](https://discord.com/users/5083918
 
 - You must have knowledge of how to use, deploy and run containers (specifically Docker)
 - You must have an idea of how to use a terminal
-- You should have a basic understanding of GoLang, Rust, and Svelte
+- You should have a basic understanding of GoLang, Rust, and React/TypeScript
 - You should have a basic understanding of how to use a database (specifically PostgreSQL)
 
 ## How does the bot work?
 
-To be completely honest, I still don't know. The image below is a rough diagram of how I think the bot works after nearly a week of tinkering with the TicketsBot codebase. The dotted boxes are the containers that I did not implement into the `docker-compose.yaml` in this repository.
+TicketsBot is split into small single-purpose services backed by PostgreSQL, Redis, and S3-compatible storage (such as MinIO). All services are built from the [`TicketsBot-cloud`](https://github.com/orgs/TicketsBot-cloud/repositories) repositories.
 
-![Excalidraw](./images/ticketsbot-2025-01-11T23_47_40_622Z.svg)
-The image above was made using [Excalidraw](https://excalidraw.com/).
+```mermaid
+flowchart LR
+    User(["Discord User / Browser"])
+    Discord["Discord API & Gateway"]
+    Proxy["Reverse Proxy (Nginx / Caddy / Traefik)"]
+    S3[("S3 / MinIO")]
+
+    subgraph Ingress["Public Ingress"]
+        Dash["dashboard (React / Vite)"]
+        API["api (Go)"]
+        HTTPGW["http-gateway (Rust)"]
+    end
+
+    subgraph Core["Bot Workers & Sharding"]
+        Sharder["sharder-main (Rust)"]
+        CacheSync["cachesync (Rust)"]
+        WorkerInt["worker-interactions (Go)"]
+        WorkerGW["worker-gateway (Go)"]
+        HTTPProxy["http-proxy"]
+    end
+
+    subgraph Daemons["Transcripts & Background Daemons"]
+        Archiver["logarchiver"]
+        Replica["discord-chat-replica"]
+        AutoClose["autoclosedaemon"]
+        CatUpdate["category-update-producer"]
+        StatsD["statsd"]
+    end
+
+    subgraph Data["Data Layer"]
+        PG[("postgres (ticketsbot)")]
+        PGCache[("postgres-cache (botcache)")]
+        PGArchive[("postgres-archive (archive)")]
+        Redis[("redis (streams & queues)")]
+    end
+
+    User --> Proxy
+    Proxy -->|"dashboard.example.com"| Dash
+    Proxy -->|"api.example.com"| API
+    Discord -->|"Interactions POST /handle/:botId"| Proxy
+    Proxy -->|"gateway.example.com"| HTTPGW
+
+    HTTPGW --> WorkerInt
+    WorkerInt --> HTTPProxy --> Discord
+    WorkerInt --> PG
+    WorkerInt --> PGCache
+    WorkerInt --> Redis
+    WorkerInt --> Archiver
+    WorkerInt -.-> StatsD
+
+    Discord <-->|"Gateway WebSocket"| Sharder
+    Sharder -->|"stream:gateway-events"| Redis
+    Redis --> CacheSync --> PGCache
+    Redis --> WorkerGW
+    WorkerGW --> HTTPProxy
+    WorkerGW --> PG
+    WorkerGW --> PGCache
+    WorkerGW -.-> StatsD
+
+    API --> PG
+    API --> PGCache
+    API --> Redis
+    API --> HTTPProxy
+    API --> Archiver
+    API --> Replica
+
+    Archiver --> S3
+    Archiver --> PGArchive
+
+    AutoClose --> PG
+    AutoClose --> PGCache
+    AutoClose --> Redis
+    CatUpdate --> PG
+    CatUpdate --> Redis
+```
+
+- **Slash commands, buttons & modals:** Discord sends an HTTPS POST to `http-gateway`, which verifies the Ed25519 signature and forwards it to `worker-interactions`. The worker runs ticket logic against `postgres`, `postgres-cache`, and `redis`, sends Discord REST calls through `http-proxy` (centralized rate-limit handling), and archives closed tickets via `logarchiver` → S3 + `postgres-archive`.
+- **Live Discord events:** `sharder-main` holds the Gateway WebSocket connection to Discord and writes events into the `stream:gateway-events` Redis Stream. `cachesync` consumes that stream to keep `postgres-cache` up to date, and `worker-gateway` consumes it to react to messages, deleted channels, and member leaves.
+- **Web dashboard:** `dashboard` serves the static React/Vite frontend, which talks to `api` (Discord OAuth2 at `/oauth2/callback`, CRUD endpoints, WebSockets). To render transcripts, `api` fetches encrypted logs from `logarchiver` and renders them via `discord-chat-replica`.
+- **Background daemons:** `autoclosedaemon` sweeps inactive tickets on a timer (`SWEEP_TIME`) and queues close jobs in `redis`; `category-update-producer` watches `category_update_queue` in `postgres` and dispatches category moves via `redis`; `statsd` collects worker metrics.
 
 ## Setup
 
@@ -27,15 +105,18 @@ The image above was made using [Excalidraw](https://excalidraw.com/).
    - `DISCORD_BOT_CLIENT_ID`: your bot's client ID (e.g. `508391840525975553`)
    - `DISCORD_BOT_OAUTH_SECRET`: your bot's client secret (e.g. `AAlRmln88YpOr8H8j1VvFuidKLJxg9rM`)
    - `DISCORD_BOT_PUBLIC_KEY`: your bot's public key (e.g. `fcd10216ebbc818d7ef1408a5c3c5702225b929b53b0a265b82e82b96a9a8358`)
-   - `ADMIN_USER_IDS`: a comma-separated list of user IDs (e.g. `209796601357533184,585576154958921739,user_id,user_id`, a single id would be `209796601357533184`)
+   - `BOT_OWNER_ID`: a single Discord user ID for the bot owner (e.g. `209796601357533184`; additional staff/admins can be added via the `bot_staff` table)
    - `DISCORD_SUPPORT_SERVER_INVITE`: the invite link to your support server (e.g. `https://discord.gg/ticketsbot`)
    - `DASHBOARD_URL`: the URL of your dashboard (e.g. `http://localhost:5000`)
    - `LANDING_PAGE_URL`: the URL of your landing page (e.g. `https://tickets.bot`)
    - `API_URL`: the URL of your API (e.g. `http://localhost:8082`)
+   - `WS_URL`: the WebSocket URL of your API (e.g. `ws://localhost:8082`, or `wss://api.example.com` behind HTTPS)
    - `DATABASE_HOST`: your PostgreSQL host (e.g. `postgres:5432`)
    - `DATABASE_PASSWORD`: your PostgreSQL password (e.g. `password`)
    - `CACHE_DATABASE_HOST`: your cache database host (e.g. `postgres-cache:5432`)
    - `CACHE_DATABASE_PASSWORD`: your cache database password (e.g. `password`)
+   - `WHITELABEL_TOKEN_KEYS`: required 32-byte AES keyring for encrypting whitelabel bot tokens at rest (`1:<base64 of 32 bytes>`)
+     - Bash: `echo "1:$(openssl rand -base64 32)"`
    - `S3_ENDPOINT`: the endpoint of your S3 bucket (e.g. `minio:9000`)
    - `S3_ACCESS`: the access key of your S3 bucket (e.g. `AbCdEfFgHiJkLmNoPqRsTuVwXyZ`)
    - `S3_SECRET`: the secret key of your S3 bucket (e.g. `AbCdEfFgHiJkLmNoPqRsTuVwXyZ`)
@@ -65,8 +146,8 @@ As this bot is self-hosted, you will need to configure the bot yourself. Here ar
    - Replace `${HTTP_GATEWAY}` with the URL of your HTTP Gateway (e.g. `https://gateway.example.com`, you must have a [publicly accessible URL](./wiki/faq.md#6-i-want-anyone-to-be-able-to-use-the-dashboard-how-do-i-do-that) not localhost)
    - Replace `${DISCORD_BOT_CLIENT_ID}` with your bot's application/client ID (e.g. `508391840525975553`)
 4. Go to the OAuth2 tab
-5. Add the redirect URL `${DASHBOARD_URL}/callback` to the OAuth2 redirect URIs
-   - Replace `${DASHBOARD_URL}` with the URL of your dashboard (e. g. `http://localhost:5000`, make sure this matches what you set in the [Setup](#setup) section)
+5. Add the redirect URL `${DASHBOARD_URL}/oauth2/callback` to the OAuth2 redirect URIs
+   - Replace `${DASHBOARD_URL}` with the URL of your dashboard (e.g. `http://localhost:5000`, make sure this matches what you set in the [Setup](#setup) section)
 6. Go to the Bot tab
 7. Enable the `Server Members Intent` and `Message Content Intent` toggles
 
@@ -121,6 +202,7 @@ For common issues, please refer to the [Common Issues](./wiki/common-issues.md) 
 
 If you have previously setup the bot and want to update to the latest version, you will need to run the following based on when you set this up. (Sorted newest first)
 
+- If your repo was missing `sql-migrations/15-2026-updates.sql`, run it within the `postgres` container, see [FAQ #9](./wiki/faq.md#9-how-do-i-run-the-sql-commands-inside-the-database-containers) for how to do this. Also update your `.env` (set `WHITELABEL_TOKEN_KEYS`, `WS_URL`, and `BOT_OWNER_ID`), rebuild the `dashboard` container (`docker compose build dashboard`), and update your Discord OAuth2 Redirect URI to `${DASHBOARD_URL}/oauth2/callback`.
 - If your repo was missing `sql-migrations/14-even-more-features.sql`, run it within the `postgres` container, see [FAQ #9](./wiki/faq.md#9-how-do-i-run-the-sql-commands-inside-the-database-containers) for how to do this.
 - If your repo was missing `sql-migrations/13-so-many-features.sql`, run it within the `postgres` container, see [FAQ #9](./wiki/faq.md#9-how-do-i-run-the-sql-commands-inside-the-database-containers) for how to do this.
 - If your repo was missing `sql-migrations/12-panel-support-hours-timezone.sql`, run it within the `postgres` container, see [FAQ #9](./wiki/faq.md#9-how-do-i-run-the-sql-commands-inside-the-database-containers) for how to do this.

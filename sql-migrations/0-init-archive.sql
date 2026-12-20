@@ -1,4 +1,4 @@
--- Found from https://github.com/TicketsBot/logarchiver/blob/master/migrations/0001-init-schema.sql
+-- Found from https://github.com/TicketsBot-cloud/logarchiver/blob/master/migrations/0001-init-schema.sql
 CREATE TABLE buckets
 (
     "id"           uuid PRIMARY KEY      DEFAULT gen_random_uuid(),

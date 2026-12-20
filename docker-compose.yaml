@@ -32,6 +32,7 @@ services:
       - ./sql-migrations/12-panel-support-hours-timezone.sql:/docker-entrypoint-initdb.d/12-panel-support-hours-timezone.sql
       - ./sql-migrations/13-so-many-features.sql:/docker-entrypoint-initdb.d/13-so-many-features.sql
       - ./sql-migrations/14-even-more-features.sql:/docker-entrypoint-initdb.d/14-even-more-features.sql
+      - ./sql-migrations/15-2026-updates.sql:/docker-entrypoint-initdb.d/15-2026-updates.sql
     networks:
       - app-network
     healthcheck:
@@ -82,22 +83,6 @@ services:
       timeout: 5s
       retries: 10
 
-  kafka:
-    image: apache/kafka:3.9.0
-    user: "${UID:-}:${GID:-}"
-    container_name: kafka
-    environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-    networks:
-      - app-network
-
   redis:
     image: redis:7
     user: "${UID:-}:${GID:-}"
@@ -130,7 +115,7 @@ services:
       - app-network
 
   worker-interactions:
-    image: ${WORKER_IMAGE:-ghcr.io/ticketsbot-cloud/worker:cd3ec317d81f783f008e47eb225551aa7e2bf6e9}
+    image: ${WORKER_IMAGE:-ghcr.io/ticketsbot-cloud/worker:b2d8e0e046cbcc567c4264bab67b0a18ef14fba8}
     user: "${UID:-}:${GID:-}"
     container_name: worker-interactions
     restart: on-failure:10
@@ -141,17 +126,20 @@ services:
 
       DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:5000}
       FRONTPAGE_URL: ${LANDING_PAGE_URL:-https://tickets.bot}
+      DOCS_URL: ${DOCS_URL:-https://docs.tickets.bot}
       VOTE_URL: ${VOTE_URL:-https://vote.tickets.bot}
       POWEREDBY: ${POWERED_BY:-github.com/ticketsbot-cloud}
       ICON_URL: ${ICON_URL:-https://tickets.bot/assets/img/logo.png}
 
       WORKER_PUBLIC_TOKEN: ${DISCORD_BOT_TOKEN}
       WORKER_PUBLIC_ID: ${DISCORD_BOT_CLIENT_ID}
-      WORKER_BOT_ADMINS: ${ADMIN_USER_IDS}
-      WORKER_BOT_HELPERS: ${HELPER_USER_IDS:-}
+      WORKER_BOT_OWNER: ${BOT_OWNER_ID:-0}
       SUPPORT_SERVER_INVITE: ${DISCORD_SUPPORT_SERVER_INVITE:-https://discord.gg/ticketsbot}
       HTTP_ADDR: 0.0.0.0:4001
       DISCORD_PROXY_URL: http-proxy:80 # http://{proxy_url}/{discord's api path ex: api/v10/webhooks/...}
+
+      WORKER_WHITELABEL_TOKEN_KEYS: ${WHITELABEL_TOKEN_KEYS}
+      WORKER_WHITELABEL_TOKEN_ACTIVE_KEY_VERSION: ${WHITELABEL_TOKEN_ACTIVE_KEY_VERSION:-1}
 
       WORKER_ARCHIVER_URL: http://logarchiver:4000
       WORKER_ARCHIVER_AES_KEY: ${ARCHIVER_AES_KEY}
@@ -172,9 +160,8 @@ services:
       WORKER_REDIS_PASSWD: ${REDIS_PASSWORD:-null}
       WORKER_REDIS_THREADS: 4
 
-      KAFKA_BROKERS: kafka:9092
-      KAFKA_EVENTS_TOPIC: ticketsbot
-      KAFKA_GOROUTINE_LIMIT: 1000
+      STREAMS_GOROUTINE_LIMIT: 1000
+      STREAMS_MAX_LEN: 50000
 
       WORKER_STATSD_ADDR: statsd:8125
       WORKER_STATSD_PREFIX: ticketsbot
@@ -197,7 +184,7 @@ services:
       EMOJI_BULLETLINE: ${EMOJI_BULLETLINE:-1327350311110574201}
       EMOJI_PATREON: ${EMOJI_PATREON:-1327350319612690563}
       EMOJI_DISCORD: ${EMOJI_DISCORD:-1327350329381228544}
-      EMOJI_LOGO: ${EMOJI_LOGO:-1373407290912276642}
+      EMOJI_LOGO: ${EMOJI_LOGO:-1421596160379850783}
     depends_on:
       postgres:
         condition: service_healthy
@@ -206,35 +193,36 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      # sharder-main:
-      #   condition: service_healthy
     networks:
       - app-network
 
   worker-gateway:
-    image: ${WORKER_IMAGE:-ghcr.io/ticketsbot-cloud/worker:cd3ec317d81f783f008e47eb225551aa7e2bf6e9}
+    image: ${WORKER_IMAGE:-ghcr.io/ticketsbot-cloud/worker:b2d8e0e046cbcc567c4264bab67b0a18ef14fba8}
     user: "${UID:-}:${GID:-}"
     container_name: worker-gateway
     restart: on-failure:10
     # ports:
-      # - "6062:6060" # pprof port
+    #   - "6062:6060" # pprof port
     environment:
       # WORKER_DEBUG:
       WORKER_MODE: GATEWAY
 
       DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:5000}
       FRONTPAGE_URL: ${LANDING_PAGE_URL:-https://tickets.bot}
+      DOCS_URL: ${DOCS_URL:-https://docs.tickets.bot}
       VOTE_URL: ${VOTE_URL:-https://vote.tickets.bot}
       POWEREDBY: ${POWERED_BY:-github.com/ticketsbot-cloud}
       ICON_URL: ${ICON_URL:-https://tickets.bot/assets/img/logo.png}
 
       WORKER_PUBLIC_TOKEN: ${DISCORD_BOT_TOKEN}
       WORKER_PUBLIC_ID: ${DISCORD_BOT_CLIENT_ID}
-      WORKER_BOT_ADMINS: ${ADMIN_USER_IDS}
-      WORKER_BOT_HELPERS: ${HELPER_USER_IDS:-}
+      WORKER_BOT_OWNER: ${BOT_OWNER_ID:-0}
       SUPPORT_SERVER_INVITE: ${DISCORD_SUPPORT_SERVER_INVITE:-https://discord.gg/ticketsbot}
       HTTP_ADDR: 0.0.0.0:4001
       DISCORD_PROXY_URL: http-proxy:80 # http://{proxy_url}/{discord's api path ex: api/v10/webhooks/...}
+
+      WORKER_WHITELABEL_TOKEN_KEYS: ${WHITELABEL_TOKEN_KEYS}
+      WORKER_WHITELABEL_TOKEN_ACTIVE_KEY_VERSION: ${WHITELABEL_TOKEN_ACTIVE_KEY_VERSION:-1}
 
       WORKER_ARCHIVER_URL: http://logarchiver:4000
       WORKER_ARCHIVER_AES_KEY: ${ARCHIVER_AES_KEY}
@@ -255,9 +243,8 @@ services:
       WORKER_REDIS_PASSWD: ${REDIS_PASSWORD:-null}
       WORKER_REDIS_THREADS: 4
 
-      KAFKA_BROKERS: kafka:9092
-      KAFKA_EVENTS_TOPIC: ticketsbot
-      KAFKA_GOROUTINE_LIMIT: 1000
+      STREAMS_GOROUTINE_LIMIT: 1000
+      STREAMS_MAX_LEN: 50000
 
       WORKER_STATSD_ADDR: statsd:8125
       WORKER_STATSD_PREFIX: ticketsbot
@@ -280,7 +267,7 @@ services:
       EMOJI_BULLETLINE: ${EMOJI_BULLETLINE:-1327350311110574201}
       EMOJI_PATREON: ${EMOJI_PATREON:-1327350319612690563}
       EMOJI_DISCORD: ${EMOJI_DISCORD:-1327350329381228544}
-      EMOJI_LOGO: ${EMOJI_LOGO:-1373407290912276642}
+      EMOJI_LOGO: ${EMOJI_LOGO:-1421596160379850783}
     depends_on:
       postgres:
         condition: service_healthy
@@ -293,7 +280,7 @@ services:
       - app-network
 
   http-gateway:
-    image: ${HTTP_GATEWAY_IMAGE:-ghcr.io/ticketsbot-cloud/http-gateway:e644cbdd8c480866eed24b3ad26449cfbd573b87}
+    image: ${HTTP_GATEWAY_IMAGE:-ghcr.io/ticketsbot-cloud/http-gateway:27981175e6dacfa6fa2a5a3bcc795ff1f4aa3bec}
     user: "${UID:-}:${GID:-}"
     container_name: http-gateway
     restart: on-failure:3
@@ -303,7 +290,6 @@ services:
       RUST_LOG: trace
       server_addr: 0.0.0.0:4000
       public_bot_id: ${DISCORD_BOT_CLIENT_ID}
-      public_token: ${DISCORD_BOT_TOKEN}
       public_public_key: ${DISCORD_BOT_PUBLIC_KEY}
 
       database_uri: postgres://postgres:${DATABASE_PASSWORD:-null}@${DATABASE_HOST:-postgres:5432}/ticketsbot
@@ -312,7 +298,7 @@ services:
       cache_uri: postgres://postgres:${CACHE_DATABASE_PASSWORD:-null}@${CACHE_DATABASE_HOST:-postgres-cache:5432}/botcache
       cache_threads: 4
 
-      worker_svc_uri: worker-interactions:4001 # becomes: http://{svc_uri}/interactions
+      worker_svc_uri: worker-interactions:4001 # becomes: http://{svc_uri}/interaction
       shard_count: 1
     depends_on:
       postgres:
@@ -323,7 +309,7 @@ services:
       - app-network
 
   sharder-main:
-    image: ${SHADER_IMAGE:-ghcr.io/ticketsbot-cloud/main-sharder:e7710f27a30e6cec43e7d7bde18ad26b8294417f}
+    image: ${SHADER_IMAGE:-ghcr.io/ticketsbot-cloud/main-sharder:27981175e6dacfa6fa2a5a3bcc795ff1f4aa3bec}
     user: "${UID:-}:${GID:-}"
     container_name: sharder-main
     hostname: sharder-0
@@ -337,13 +323,11 @@ services:
       redis_addr: ${REDIS_ADDR:-redis:6379}
       redis_password: ${REDIS_PASSWORD:-null}
       redis_threads: 2
+      gateway_stream_max_len: 50000
 
       metrics_addr: 0.0.0.0:8091
       sentry_dsn: ${SENTRY_DSN}
       worker_svc_uri: worker-gateway:4001
-
-      kafka_brokers: kafka:9092
-      kafka_topic: ticketsbot
 
       large_sharding_buckets: 1
       sharder_token: ${DISCORD_BOT_TOKEN}
@@ -354,11 +338,13 @@ services:
         condition: service_healthy
       postgres-cache:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     networks:
       - app-network
 
   cachesync:
-    image: ${CACHESYNC_IMAGE:-ghcr.io/ticketsbot-cloud/cache-sync-service:df3ab8fbe762c5aec79088c5ac3c8342d5d455ed}
+    image: ${CACHESYNC_IMAGE:-ghcr.io/ticketsbot-cloud/cache-sync-service:27981175e6dacfa6fa2a5a3bcc795ff1f4aa3bec}
     user: "${UID:-}:${GID:-}"
     restart: on-failure:3
     container_name: cachesync
@@ -368,13 +354,16 @@ services:
       RUST_LOG: trace
       workers: 1
       batch_size: 100
-      brokers: kafka:9092
-      group_id: 1
-      topic: ticketsbot
+      redis_addr: ${REDIS_ADDR:-redis:6379}
+      redis_password: ${REDIS_PASSWORD:-null}
+      redis_stream: stream:gateway-events
+      consumer_group: cache-sync
       postgres_uri: "postgres://postgres:${CACHE_DATABASE_PASSWORD:-null}@${CACHE_DATABASE_HOST:-postgres-cache:5432}/botcache"
       metric_server_addr: "0.0.0.0:8091"
     depends_on:
       postgres-cache:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       sharder-main:
         condition: service_started
@@ -382,7 +371,7 @@ services:
       - app-network
 
   api:
-    image: ${API_IMAGE:-ghcr.io/ticketsbot-cloud/api:704cd8e16971a861d233922f737caca1ea8d4758}
+    image: ${API_IMAGE:-ghcr.io/ticketsbot-cloud/api:6cecee98a192c284f05cb708359b518117bfa8d2}
     user: "${UID:-}:${GID:-}"
     restart: on-failure:10
     container_name: api
@@ -399,32 +388,32 @@ services:
       REDIS_THREADS: 2
       RATELIMIT_WINDOW: 10
       RATELIMIT_MAX: 10
-      RealIpHeaders: ${REAL_IP_HEADERS:-X-Forwarded-For}
+      REAL_IP_HEADERS: ${REAL_IP_HEADERS:-X-Forwarded-For}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,172.21.0.1}
       JWT_SECRET: ${JWT_SECRET:-}
       OAUTH_ID: ${DISCORD_BOT_CLIENT_ID}
       OAUTH_SECRET: "${DISCORD_BOT_OAUTH_SECRET}"
-      OAUTH_REDIRECT_URI: "${DASHBOARD_URL:-http://localhost:5000}/callback"
+      OAUTH_REDIRECT_URI: "${DASHBOARD_URL:-http://localhost:5000}/oauth2/callback"
       BOT_ID: ${DISCORD_BOT_CLIENT_ID}
       BOT_TOKEN: "${DISCORD_BOT_TOKEN}"
       CACHE_URI: postgres://postgres:${CACHE_DATABASE_PASSWORD:-null}@postgres-cache/botcache
-      # Optional?
+      WHITELABEL_TOKEN_KEYS: ${WHITELABEL_TOKEN_KEYS}
+      WHITELABEL_TOKEN_ACTIVE_KEY_VERSION: ${WHITELABEL_TOKEN_ACTIVE_KEY_VERSION:-1}
+      # Optional
       DISCORD_PROXY_URL: http-proxy:80
       METRIC_SERVER_ADDR: 0.0.0.0:8091
-      ADMINS: ${ADMIN_USER_IDS}
+      OWNER: ${BOT_OWNER_ID:-0}
       SENTRY_DSN: ${SENTRY_DSN}
       LOG_ARCHIVER_URL: http://logarchiver:4000
       LOG_AES_KEY: ${ARCHIVER_AES_KEY}
       RENDER_SERVICE_URL: http://discord-chat-replica:8080
-      INTERACTIONS_BASE_URL: ${INTERACTIONS_BASE_URL:-https://gateway.tickets.bot/}
-      # PREMIUM_PROXY_URL
-      # PREMIUM_PROXY_KEY
-      # SESSION_DB_THREADS
-      # SESSION_SECRET
+      INTERACTIONS_BASE_URL: ${INTERACTIONS_BASE_URL:-https://gateway.tickets.bot}
       POWEREDBY: ${POWERED_BY:-github.com/ticketsbot-cloud}
       ICON_URL: ${ICON_URL:-https://tickets.bot/assets/img/logo.png}
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks:
       - app-network
@@ -433,22 +422,19 @@ services:
     build:
       dockerfile: "./dashboard.Dockerfile"
       args:
-        CLIENT_ID: ${DISCORD_BOT_CLIENT_ID}
-        REDIRECT_URI: ${DASHBOARD_URL:-http://localhost:5000}/callback
-        API_URL: ${API_URL:-http://localhost:8082}
-        WS_URL: ${API_URL:-http://localhost:8082}
         GIT_URL: ${DASHBOARD_GIT_URL:-https://github.com/TicketsBot-cloud/dashboard}
         GIT_BRANCH: ${DASHBOARD_GIT_BRANCH:-master}
-        COMMIT_HASH: ${DASHBOARD_COMMIT_HASH:-704cd8e16971a861d233922f737caca1ea8d4758}
-        FRONTPAGE_URL: ${LANDING_PAGE_URL:-https://tickets.bot}
-        DOCS_URL: ${DOCS_URL:-https://docs.tickets.bot}
-        INVITE_URL: https://discord.com/oauth2/authorize?client_id=${DISCORD_BOT_CLIENT_ID}&scope=bot+applications.commands&permissions=395942816984
-
-        TITLE: ${DASHBOARD_TITLE:-}
-        DESCRIPTION: ${DASHBOARD_DESCRIPTION:-}
-        FAVICON: ${DASHBOARD_FAVICON_URL:-}
-        FAVICON_TYPE: ${DASHBOARD_FAVICON_TYPE:-}
-        WHITELABEL_DISABLED: ${DASHBOARD_WHITELABEL_DISABLED:-true}
+        COMMIT_HASH: ${DASHBOARD_COMMIT_HASH:-6cecee98a192c284f05cb708359b518117bfa8d2}
+        VITE_BASE_URL: ${DASHBOARD_URL:-http://localhost:5000}
+        VITE_API_URL: ${API_URL:-http://localhost:8082}
+        VITE_WS_URL: ${WS_URL:-ws://localhost:8082}
+        VITE_BOT_ID: ${DISCORD_BOT_CLIENT_ID}
+        VITE_DOCS_URL: ${DOCS_URL:-https://docs.tickets.bot}
+        VITE_WEBSITE_URL: ${LANDING_PAGE_URL:-https://tickets.bot}
+        VITE_POWERED_BY: ${POWERED_BY:-github.com/ticketsbot-cloud}
+        VITE_ICON_URL: ${ICON_URL:-https://tickets.bot/assets/img/logo.png}
+        VITE_KB_DOMAIN: ${KB_DOMAIN:-}
+        VITE_SENTRY_DSN: ${SENTRY_DSN:-}
     user: "${UID:-}:${GID:-}"
     container_name: dashboard
     ports:
@@ -457,14 +443,14 @@ services:
       - app-network
 
   logarchiver:
-    image: ${LOGARCHIVER_IMAGE:-ghcr.io/ticketsbot-cloud/logarchiver:7a7df5cacbdccbf47678a11c7709b9065b984ac8}
+    image: ${LOGARCHIVER_IMAGE:-ghcr.io/ticketsbot-cloud/logarchiver:c3a59d7fbbc6739f20d2a5e9ffc0c98960ec4518}
     user: "${UID:-}:${GID:-}"
     container_name: logarchiver
     environment:
       ARCHIVER_ADDR: 0.0.0.0:4000
-      S3_ENDPOINT: ${S3_ENDPOINT}
       S3_ACCESS: ${S3_ACCESS}
       S3_SECRET: ${S3_SECRET}
+      S3_SECURE: ${S3_SECURE:-true}
       DEFAULT_BUCKET_ID: b77cc1a0-91ec-4d64-bb6d-21717737ea3c
       SENTRY_DSN: "${SENTRY_DSN}"
       PRODUCTION_MODE: true
@@ -482,7 +468,7 @@ services:
         condition: service_healthy
 
   autoclosedaemon:
-    image: ${AUTOCLOSEDAEMON_IMAGE:-ghcr.io/ticketsbot-cloud/autoclosedaemon:07010c3d05d2a4b8d8d46326a2aec3ead15068c5}
+    image: ${AUTOCLOSEDAEMON_IMAGE:-ghcr.io/ticketsbot-cloud/autoclosedaemon:defebdf2a95b27729ea203cc91253610202241e2}
     user: "${UID:-}:${GID:-}"
     container_name: autoclosedaemon
     environment:
@@ -497,6 +483,8 @@ services:
       SWEEP_TIME: ${SWEEP_TIME:-10}
       BOT_TOKEN: ${DISCORD_BOT_TOKEN}
       PRODUCTION_MODE: true
+      WHITELABEL_TOKEN_KEYS: ${WHITELABEL_TOKEN_KEYS}
+      WHITELABEL_TOKEN_ACTIVE_KEY_VERSION: ${WHITELABEL_TOKEN_ACTIVE_KEY_VERSION:-1}
     networks:
       - app-network
     depends_on:
@@ -517,17 +505,19 @@ services:
       - app-network
 
   category-update-producer:
-    image: ${CATEGORY_UPDATE_PRODUCER_IMAGE:-ghcr.io/ticketsbot-cloud/category-update-producer:1afc139dd8c13394f6cc6a8812187b7832b21c6b}
+    image: ${CATEGORY_UPDATE_PRODUCER_IMAGE:-ghcr.io/ticketsbot-cloud/category-update-producer:8dd0a872a350f23d0eebc8625fa6d227d0f74a9b}
     user: "${UID:-}:${GID:-}"
     container_name: category-update-producer
     environment:
-      SENTRY_DSN: ${SENTRY_DSN} 
+      SENTRY_DSN: ${SENTRY_DSN}
       JSON_LOGS: false
       DATABASE_URI: postgres://postgres:${DATABASE_PASSWORD:-null}@${DATABASE_HOST:-postgres:5432}/ticketsbot
-      KAFKA_BROKERS: kafka:9092
-      KAFKA_TOPIC: ticketsbot
+      REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-null}
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks:
       - app-network

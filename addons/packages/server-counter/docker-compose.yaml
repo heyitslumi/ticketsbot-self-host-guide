@@ -1,19 +1,24 @@
 services:
   server-counter:
-    image: ${SERVER_COUNTER_IMAGE:-ghcr.io/ticketsbot-cloud/server-counter:82473c78811a26bba07da982e7e5637733a22e00}
+    image: ${SERVER_COUNTER_IMAGE:-ghcr.io/ticketsbot-cloud/server-counter:27981175e6dacfa6fa2a5a3bcc795ff1f4aa3bec}
     container_name: server-counter
     ports:
       - "8089:8089"
     environment:
       SERVER_ADDR: 0.0.0.0:8089
       CACHE_URI: postgres://postgres:${CACHE_DATABASE_PASSWORD:-null}@postgres-cache/botcache
+      REDIS_ADDR: ":${REDIS_PASSWORD:-null}@${REDIS_ADDR:-redis:6379}"
     user: "${UID:-}:${GID:-}"
     depends_on:
       postgres-cache:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     networks:
       - app-network
 
+  # Note: stats-channel-updater was removed from TicketsBot-cloud/tickets.rs CI builds,
+  # so the legacy ghcr.io/ticketsbot/statschannelupdater image is the only published tag.
   stats-channel-updater:
     image: ${STATS_CHANNEL_UPDATER_IMAGE:-ghcr.io/ticketsbot/statschannelupdater:latest}
     container_name: stats-channel-updater

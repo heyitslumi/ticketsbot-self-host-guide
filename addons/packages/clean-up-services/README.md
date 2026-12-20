@@ -49,21 +49,26 @@ Copy the following at the **bottom** of your docker-compose.yaml. **Make sure th
     - app-network
 
   clean-up-daemon:
-    image: ${CLEANUPDAEMON_IMAGE:-ghcr.io/ticketsbot-cloud/cleanupdaemon:1266ddeac31c626cfa64561b38a5cbeaeb9b475c}
+    image: ${CLEANUPDAEMON_IMAGE:-ghcr.io/ticketsbot-cloud/cleanupdaemon:4d02abc1a042e342880c523b3e4f99af7ed1a7fb}
     container_name: clean-up-daemon
     environment:
       DB_URI: 'postgres://postgres:${DATABASE_PASSWORD:-null}@postgres/ticketsbot'
+      CACHE_URI: postgres://postgres:${CACHE_DATABASE_PASSWORD:-null}@postgres-cache/botcache
       LOG_ARCHIVER_URI: http://logarchiver:4000
       ONESHOT: ${CLEANUPDAEMON_ONESHOT:-false}
       PRODUCTION_MODE: ${CLEANUPDAEMON_PROD_MODE:-false}
-      SENTRY_DNS: ${SENTRY_DSN}
+      SENTRY_DSN: ${SENTRY_DSN}
       MAIN_BOT_TOKEN: '${DISCORD_BOT_TOKEN}'
       DISCORD_PROXY_URL: http-proxy:80
+      WHITELABEL_TOKEN_KEYS: ${WHITELABEL_TOKEN_KEYS}
+      WHITELABEL_TOKEN_ACTIVE_KEY_VERSION: ${WHITELABEL_TOKEN_ACTIVE_KEY_VERSION:-1}
     user: "${UID:-}:${GID:-}"
     depends_on:
       postgres:
         condition: service_healthy
         restart: true
+      postgres-cache:
+        condition: service_healthy
     networks:
     - app-network
 ```

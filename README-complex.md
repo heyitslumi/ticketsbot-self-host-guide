@@ -21,13 +21,13 @@ This is guide is not complete. I recommend looking at the simple/original docume
 
    - Move it to the root of the folder you created.
 
-3. Download [`0001-init-schema.sql`](https://github.com/TicketsBot/logarchiver/blob/master/migrations/0001-init-schema.sql) and rename it to `init-archive.sql`.
+3. Download [`0001-init-schema.sql`](https://github.com/TicketsBot-cloud/logarchiver/blob/master/migrations/0001-init-schema.sql) and rename it to `init-archive.sql`.
 4. Create a `init-cache.sql` and copy the SQL lines
 
    - For those being lazy, here's the SQL lines:
 
      ```sql
-     -- Downloaded from https://github.com/rxdn/gdl/blob/master/cache/pgcache.go#L122-L138 (only include the SQL lines, not the GoLang code (aka batch.Queue))
+     -- Downloaded from https://github.com/TicketsBot-cloud/gdl/blob/master/cache/pgcache.go (only include the SQL lines, not the GoLang code (aka batch.Queue))
      CREATE TABLE IF NOT EXISTS guilds("guild_id" int8 NOT NULL UNIQUE, "data" jsonb NOT NULL, PRIMARY KEY("guild_id"));
      CREATE TABLE IF NOT EXISTS channels("channel_id" int8 NOT NULL UNIQUE, "guild_id" int8 NOT NULL, "data" jsonb NOT NULL, PRIMARY KEY("channel_id", "guild_id"));
      CREATE TABLE IF NOT EXISTS users("user_id" int8 NOT NULL UNIQUE, "data" jsonb NOT NULL, PRIMARY KEY("user_id"));
@@ -45,53 +45,48 @@ This is guide is not complete. I recommend looking at the simple/original docume
      CREATE INDEX CONCURRENTLY IF NOT EXISTS voice_states_user_id ON voice_states("user_id");
      ```
 
-5. Create the `dashboard.Dockerfile` and copy the following code block (this compiles the Svelte frontend with your bot's client ID, API URL and Websocket URL)
+5. Create the `dashboard.Dockerfile` and copy the following code block (this compiles the React/Vite frontend with your bot's client ID, dashboard URL, API URL, and WebSocket URL)
 
    ```dockerfile
-   FROM node:lts-alpine AS build
+   FROM node:22-alpine AS build
 
    # Install packages
    USER root
    RUN apk add --no-cache git
 
-   # Create the directory!
+   # Create the directory
    RUN mkdir -p /tmp && chown -R node:node /tmp
    WORKDIR /tmp
    USER node
 
    # Clone the repository to /tmp
-   RUN git clone https://github.com/TicketsBot/dashboard.git /tmp
+   RUN git clone https://github.com/TicketsBot-cloud/dashboard.git /tmp
 
    # Switch directories to the frontend
    WORKDIR /tmp/frontend
 
    # Install node_modules (including development/build)
-   RUN npm install
+   RUN npm ci
 
-   # Build the frontend (and include the env variables required during buildtime)
-   ARG CLIENT_ID
-   ARG REDIRECT_URI
-   ARG API_URL
-   ARG WS_URL
+   # Build the frontend (Vite reads VITE_* variables at build time)
+   ARG VITE_BASE_URL
+   ARG VITE_API_URL
+   ARG VITE_WS_URL
+   ARG VITE_BOT_ID
 
    RUN npm run build
 
-   # Remove development node_modules
-   RUN npm prune --production
-
    # Production container
-   FROM node:lts-alpine AS prod
+   FROM node:22-alpine AS prod
 
-   RUN mkdir -p /app && chown -R node:node /app
+   RUN npm install -g sirv-cli && mkdir -p /app && chown -R node:node /app
    WORKDIR /app
    USER node
 
-   COPY --from=build --chown=node:node /tmp/frontend/package*.json /app/
-   COPY --from=build --chown=node:node /tmp/frontend/node_modules /app/node_modules
-   COPY --from=build --chown=node:node /tmp/frontend/public /app/public
+   COPY --from=build --chown=node:node /tmp/frontend/dist /app/dist
 
    ENV NODE_ENV=production
-   CMD ["npm", "run", "start"]
+   CMD ["sirv", "dist", "-s", "--no-clear", "--host", "0.0.0.0", "--port", "5000"]
    ```
 
 6. Download the `docker-compose.yaml`
@@ -99,15 +94,15 @@ This is guide is not complete. I recommend looking at the simple/original docume
 
 ## Registering the slash commands using GoLang
 
-1. Clone the [worker repository](https://github.com/TicketsBot/worker) (`git clone https://github.com/TicketsBot/worker.git`)
+1. Clone the [worker repository](https://github.com/TicketsBot-cloud/worker) (`git clone https://github.com/TicketsBot-cloud/worker.git`)
 2. Download submodules (`git submodule update --init --recursive --remote`)
 3. Change directory to the `worker` folder (`cd worker`)
-4. Run `go run cmd/registercommands/main.go --token=your_bot_token --id=your_client_id`
+4. Run `go run cmd/registercommands/main.go --token=your_bot_token`
 
    - If you want to register the admin commands, add `--admin-guild=your_admin_guild_id` to the command
 
 5. If you get errors related to zlib (`undefined: Zstream`, `undefined: NewZstream`, `undefined: zNoFlush`, `undefined: zSyncFlush`, etc)
-   - You are missing the zlib package and [GDL](https://github.com/rxdn/gdl/) uses it.
+   - You are missing the zlib package and [GDL](https://github.com/TicketsBot-cloud/gdl/) uses it.
    - You can install it by running one of the following (depending on your package manager)
      - Ubuntu: `apt-get install zlib1g-dev`
      - CentOS: `yum install zlib-devel`

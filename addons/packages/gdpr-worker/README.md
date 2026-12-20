@@ -1,4 +1,4 @@
-# Server Counter
+# GDPR Worker
 
 ## Prerequisites
 
