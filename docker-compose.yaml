@@ -1,38 +1,93 @@
-# Example Addon Installation (commented out below)
-# include:
-#   - path:
-#     - ./addons/packages/minio/docker-compose.yaml
-#     - ./addons/packages/server-counter/docker-compose.yaml
+# TicketsBot Self-Hosting Stack
+# Quick start: ./scripts/setup.sh && docker compose up -d
+# Optional profiles (set COMPOSE_PROFILES in .env or pass --profile <name>):
+#   minio          - Built-in S3-compatible storage for transcripts
+#   gdpr           - /gdpr data export & deletion worker
+#   cleanup        - Automatic transcript & inactive guild data cleanup
+#   server-counter - Server count HTTP API & Discord stats channel updater
+
+x-worker-env: &worker-env
+  DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:5000}
+  FRONTPAGE_URL: ${LANDING_PAGE_URL:-https://tickets.bot}
+  DOCS_URL: ${DOCS_URL:-https://docs.tickets.bot}
+  VOTE_URL: ${VOTE_URL:-https://vote.tickets.bot}
+  POWEREDBY: ${POWERED_BY:-github.com/ticketsbot-cloud}
+  ICON_URL: ${ICON_URL:-https://tickets.bot/assets/img/logo.png}
+
+  WORKER_PUBLIC_TOKEN: ${DISCORD_BOT_TOKEN}
+  WORKER_PUBLIC_ID: ${DISCORD_BOT_CLIENT_ID}
+  WORKER_BOT_OWNER: ${BOT_OWNER_ID:-0}
+  SUPPORT_SERVER_INVITE: ${DISCORD_SUPPORT_SERVER_INVITE:-https://discord.gg/ticketsbot}
+  HTTP_ADDR: 0.0.0.0:4001
+  DISCORD_PROXY_URL: http-proxy:80
+
+  WORKER_WHITELABEL_TOKEN_KEYS: ${WHITELABEL_TOKEN_KEYS}
+  WORKER_WHITELABEL_TOKEN_ACTIVE_KEY_VERSION: ${WHITELABEL_TOKEN_ACTIVE_KEY_VERSION:-1}
+
+  WORKER_ARCHIVER_URL: http://logarchiver:4000
+  WORKER_ARCHIVER_AES_KEY: ${ARCHIVER_AES_KEY}
+
+  DATABASE_HOST: ${DATABASE_HOST:-postgres:5432}
+  DATABASE_NAME: ticketsbot
+  DATABASE_USER: postgres
+  DATABASE_PASSWORD: ${DATABASE_PASSWORD:-null}
+  DATABASE_THREADS: 4
+
+  CACHE_HOST: ${CACHE_DATABASE_HOST:-postgres-cache:5432}
+  CACHE_NAME: botcache
+  CACHE_USER: postgres
+  CACHE_PASSWORD: ${CACHE_DATABASE_PASSWORD:-null}
+  CACHE_THREADS: 4
+
+  WORKER_REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+  WORKER_REDIS_PASSWD: ${REDIS_PASSWORD:-null}
+  WORKER_REDIS_THREADS: 4
+
+  STREAMS_GOROUTINE_LIMIT: 1000
+  STREAMS_MAX_LEN: 50000
+
+  WORKER_STATSD_ADDR: statsd:8125
+  WORKER_STATSD_PREFIX: ticketsbot
+
+  WORKER_SENTRY_DSN: ${SENTRY_DSN:-}
+
+  EMOJI_ID: ${EMOJI_ID:-1327350136170479638}
+  EMOJI_OPEN: ${EMOJI_OPEN:-1327350149684400268}
+  EMOJI_OPENTIME: ${EMOJI_OPENTIME:-1327350161206153227}
+  EMOJI_CLOSE: ${EMOJI_CLOSE:-1327350171121614870}
+  EMOJI_CLOSETIME: ${EMOJI_CLOSETIME:-1327350182806949948}
+  EMOJI_REASON: ${EMOJI_REASON:-1327350192801972224}
+  EMOJI_SUBJECT: ${EMOJI_SUBJECT:-1327350205896458251}
+  EMOJI_TRANSCRIPT: ${EMOJI_TRANSCRIPT:-1327350249450111068}
+  EMOJI_CLAIM: ${EMOJI_CLAIM:-1327350259965235233}
+  EMOJI_PANEL: ${EMOJI_PANEL:-1327350268974600263}
+  EMOJI_RATING: ${EMOJI_RATING:-1327350278973952045}
+  EMOJI_STAFF: ${EMOJI_STAFF:-1327350290558746674}
+  EMOJI_THREAD: ${EMOJI_THREAD:-1327350300717355079}
+  EMOJI_BULLETLINE: ${EMOJI_BULLETLINE:-1327350311110574201}
+  EMOJI_PATREON: ${EMOJI_PATREON:-1327350319612690563}
+  EMOJI_DISCORD: ${EMOJI_DISCORD:-1327350329381228544}
+  EMOJI_LOGO: ${EMOJI_LOGO:-1421596160379850783}
 
 services:
+  # ============================================================================
+  # Data Layer
+  # ============================================================================
+
   postgres:
     image: postgres:15
     user: "${UID:-}:${GID:-}"
     container_name: postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-null}
       POSTGRES_DB: ticketsbot
-    # ports:  # Uncomment this line and the following line to access the main postgres on port 5433
+    # ports:
     #   - "5433:5432"
     volumes:
       - ./pgdata:/var/lib/postgresql/data
-      - ./sql-migrations/0-init.sql:/docker-entrypoint-initdb.d/0-init.sql
-      - ./sql-migrations/1-init-support-import.sql:/docker-entrypoint-initdb.d/1-init-support-import.sql
-      - ./sql-migrations/2-panel-here-mentions.sql:/docker-entrypoint-initdb.d/2-panel-here-mentions.sql
-      - ./sql-migrations/3-delete-mentions.sql:/docker-entrypoint-initdb.d/3-delete-mentions.sql
-      - ./sql-migrations/4-ticket-counters.sql:/docker-entrypoint-initdb.d/4-ticket-counters.sql
-      - ./sql-migrations/5-modal-labels.sql:/docker-entrypoint-initdb.d/5-modal-labels.sql
-      - ./sql-migrations/6-form-inputs.sql:/docker-entrypoint-initdb.d/6-form-inputs.sql
-      - ./sql-migrations/7-panel-support-hours.sql:/docker-entrypoint-initdb.d/7-panel-support-hours.sql
-      - ./sql-migrations/8-per-panel-transcripts.sql:/docker-entrypoint-initdb.d/8-per-panel-transcripts.sql
-      - ./sql-migrations/9-gdpr-logs.sql:/docker-entrypoint-initdb.d/9-gdpr-logs.sql
-      - ./sql-migrations/10-form-input-api-fields.sql:/docker-entrypoint-initdb.d/10-form-input-api-fields.sql
-      - ./sql-migrations/11-per-panel-threads.sql:/docker-entrypoint-initdb.d/11-per-panel-threads.sql
-      - ./sql-migrations/12-panel-support-hours-timezone.sql:/docker-entrypoint-initdb.d/12-panel-support-hours-timezone.sql
-      - ./sql-migrations/13-so-many-features.sql:/docker-entrypoint-initdb.d/13-so-many-features.sql
-      - ./sql-migrations/14-even-more-features.sql:/docker-entrypoint-initdb.d/14-even-more-features.sql
-      - ./sql-migrations/15-2026-updates.sql:/docker-entrypoint-initdb.d/15-2026-updates.sql
+      - ./db/init-main.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
     networks:
       - app-network
     healthcheck:
@@ -45,15 +100,16 @@ services:
     image: postgres:15
     user: "${UID:-}:${GID:-}"
     container_name: postgres-cache
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${CACHE_DATABASE_PASSWORD:-null}
       POSTGRES_DB: botcache
-    # ports: # Uncomment this line and the following line to access the cache postgres on port 5434
+    # ports:
     #   - "5434:5432"
     volumes:
       - ./pgcachedata:/var/lib/postgresql/data
-      - ./sql-migrations/0-init-cache.sql:/docker-entrypoint-initdb.d/0-init.sql
+      - ./db/init-cache.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
     networks:
       - app-network
     healthcheck:
@@ -66,15 +122,19 @@ services:
     image: postgres:15
     user: "${UID:-}:${GID:-}"
     container_name: postgres-archive
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${ARCHIVE_DATABASE_PASSWORD:-null}
       POSTGRES_DB: archive
-    # ports: # Uncomment this line and the following line to access the archive postgres on port 5435
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_ARCHIVE_BUCKET: ${S3_ARCHIVE_BUCKET:-archive}
+      S3_SECURE: ${S3_SECURE:-true}
+    # ports:
     #   - "5435:5432"
     volumes:
       - ./pgarchivedata:/var/lib/postgresql/data
-      - ./sql-migrations/0-init-archive.sql:/docker-entrypoint-initdb.d/0-init.sql
+      - ./db/init-archive.sh:/docker-entrypoint-initdb.d/00-init.sh:ro
     networks:
       - app-network
     healthcheck:
@@ -87,8 +147,9 @@ services:
     image: redis:7
     user: "${UID:-}:${GID:-}"
     container_name: redis
+    restart: unless-stopped
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-null}"]
-    # ports: # Uncomment this line and the following line to access redis on port 6479
+    # ports:
     #   - "6479:6379"
     networks:
       - app-network
@@ -102,6 +163,7 @@ services:
     image: ${STATSD_IMAGE:-ghcr.io/statsd/statsd:v0.10.2}
     user: "${UID:-}:${GID:-}"
     container_name: statsd
+    restart: unless-stopped
     networks:
       - app-network
 
@@ -109,82 +171,24 @@ services:
     image: ${HTTP_PROXY_IMAGE:-ghcr.io/rxdn/http-proxy:metrics}
     user: "${UID:-}:${GID:-}"
     container_name: http-proxy
+    restart: unless-stopped
     environment:
       DISCORD_TOKEN: ${DISCORD_BOT_TOKEN}
     networks:
       - app-network
+
+  # ============================================================================
+  # Core Bot Services (TicketsBot-cloud)
+  # ============================================================================
 
   worker-interactions:
     image: ${WORKER_IMAGE:-ghcr.io/ticketsbot-cloud/worker:b2d8e0e046cbcc567c4264bab67b0a18ef14fba8}
     user: "${UID:-}:${GID:-}"
     container_name: worker-interactions
     restart: on-failure:10
-    # ports:
-    #   - "6061:6060" # pprof port
     environment:
+      <<: *worker-env
       WORKER_MODE: INTERACTIONS
-
-      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:5000}
-      FRONTPAGE_URL: ${LANDING_PAGE_URL:-https://tickets.bot}
-      DOCS_URL: ${DOCS_URL:-https://docs.tickets.bot}
-      VOTE_URL: ${VOTE_URL:-https://vote.tickets.bot}
-      POWEREDBY: ${POWERED_BY:-github.com/ticketsbot-cloud}
-      ICON_URL: ${ICON_URL:-https://tickets.bot/assets/img/logo.png}
-
-      WORKER_PUBLIC_TOKEN: ${DISCORD_BOT_TOKEN}
-      WORKER_PUBLIC_ID: ${DISCORD_BOT_CLIENT_ID}
-      WORKER_BOT_OWNER: ${BOT_OWNER_ID:-0}
-      SUPPORT_SERVER_INVITE: ${DISCORD_SUPPORT_SERVER_INVITE:-https://discord.gg/ticketsbot}
-      HTTP_ADDR: 0.0.0.0:4001
-      DISCORD_PROXY_URL: http-proxy:80 # http://{proxy_url}/{discord's api path ex: api/v10/webhooks/...}
-
-      WORKER_WHITELABEL_TOKEN_KEYS: ${WHITELABEL_TOKEN_KEYS}
-      WORKER_WHITELABEL_TOKEN_ACTIVE_KEY_VERSION: ${WHITELABEL_TOKEN_ACTIVE_KEY_VERSION:-1}
-
-      WORKER_ARCHIVER_URL: http://logarchiver:4000
-      WORKER_ARCHIVER_AES_KEY: ${ARCHIVER_AES_KEY}
-
-      DATABASE_HOST: ${DATABASE_HOST:-postgres:5432}
-      DATABASE_NAME: ticketsbot
-      DATABASE_USER: postgres
-      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-null}
-      DATABASE_THREADS: 4
-
-      CACHE_HOST: ${CACHE_DATABASE_HOST:-postgres-cache:5432}
-      CACHE_NAME: botcache
-      CACHE_USER: postgres
-      CACHE_PASSWORD: ${CACHE_DATABASE_PASSWORD:-null}
-      CACHE_THREADS: 4
-
-      WORKER_REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
-      WORKER_REDIS_PASSWD: ${REDIS_PASSWORD:-null}
-      WORKER_REDIS_THREADS: 4
-
-      STREAMS_GOROUTINE_LIMIT: 1000
-      STREAMS_MAX_LEN: 50000
-
-      WORKER_STATSD_ADDR: statsd:8125
-      WORKER_STATSD_PREFIX: ticketsbot
-
-      WORKER_SENTRY_DSN: ${SENTRY_DSN}
-
-      EMOJI_ID: ${EMOJI_ID:-1327350136170479638}
-      EMOJI_OPEN: ${EMOJI_OPEN:-1327350149684400268}
-      EMOJI_OPENTIME: ${EMOJI_OPENTIME:-1327350161206153227}
-      EMOJI_CLOSE: ${EMOJI_CLOSE:-1327350171121614870}
-      EMOJI_CLOSETIME: ${EMOJI_CLOSETIME:-1327350182806949948}
-      EMOJI_REASON: ${EMOJI_REASON:-1327350192801972224}
-      EMOJI_SUBJECT: ${EMOJI_SUBJECT:-1327350205896458251}
-      EMOJI_TRANSCRIPT: ${EMOJI_TRANSCRIPT:-1327350249450111068}
-      EMOJI_CLAIM: ${EMOJI_CLAIM:-1327350259965235233}
-      EMOJI_PANEL: ${EMOJI_PANEL:-1327350268974600263}
-      EMOJI_RATING: ${EMOJI_RATING:-1327350278973952045}
-      EMOJI_STAFF: ${EMOJI_STAFF:-1327350290558746674}
-      EMOJI_THREAD: ${EMOJI_THREAD:-1327350300717355079}
-      EMOJI_BULLETLINE: ${EMOJI_BULLETLINE:-1327350311110574201}
-      EMOJI_PATREON: ${EMOJI_PATREON:-1327350319612690563}
-      EMOJI_DISCORD: ${EMOJI_DISCORD:-1327350329381228544}
-      EMOJI_LOGO: ${EMOJI_LOGO:-1421596160379850783}
     depends_on:
       postgres:
         condition: service_healthy
@@ -201,73 +205,9 @@ services:
     user: "${UID:-}:${GID:-}"
     container_name: worker-gateway
     restart: on-failure:10
-    # ports:
-    #   - "6062:6060" # pprof port
     environment:
-      # WORKER_DEBUG:
+      <<: *worker-env
       WORKER_MODE: GATEWAY
-
-      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:5000}
-      FRONTPAGE_URL: ${LANDING_PAGE_URL:-https://tickets.bot}
-      DOCS_URL: ${DOCS_URL:-https://docs.tickets.bot}
-      VOTE_URL: ${VOTE_URL:-https://vote.tickets.bot}
-      POWEREDBY: ${POWERED_BY:-github.com/ticketsbot-cloud}
-      ICON_URL: ${ICON_URL:-https://tickets.bot/assets/img/logo.png}
-
-      WORKER_PUBLIC_TOKEN: ${DISCORD_BOT_TOKEN}
-      WORKER_PUBLIC_ID: ${DISCORD_BOT_CLIENT_ID}
-      WORKER_BOT_OWNER: ${BOT_OWNER_ID:-0}
-      SUPPORT_SERVER_INVITE: ${DISCORD_SUPPORT_SERVER_INVITE:-https://discord.gg/ticketsbot}
-      HTTP_ADDR: 0.0.0.0:4001
-      DISCORD_PROXY_URL: http-proxy:80 # http://{proxy_url}/{discord's api path ex: api/v10/webhooks/...}
-
-      WORKER_WHITELABEL_TOKEN_KEYS: ${WHITELABEL_TOKEN_KEYS}
-      WORKER_WHITELABEL_TOKEN_ACTIVE_KEY_VERSION: ${WHITELABEL_TOKEN_ACTIVE_KEY_VERSION:-1}
-
-      WORKER_ARCHIVER_URL: http://logarchiver:4000
-      WORKER_ARCHIVER_AES_KEY: ${ARCHIVER_AES_KEY}
-
-      DATABASE_HOST: ${DATABASE_HOST:-postgres:5432}
-      DATABASE_NAME: ticketsbot
-      DATABASE_USER: postgres
-      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-null}
-      DATABASE_THREADS: 4
-
-      CACHE_HOST: ${CACHE_DATABASE_HOST:-postgres-cache:5432}
-      CACHE_NAME: botcache
-      CACHE_USER: postgres
-      CACHE_PASSWORD: ${CACHE_DATABASE_PASSWORD:-null}
-      CACHE_THREADS: 4
-
-      WORKER_REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
-      WORKER_REDIS_PASSWD: ${REDIS_PASSWORD:-null}
-      WORKER_REDIS_THREADS: 4
-
-      STREAMS_GOROUTINE_LIMIT: 1000
-      STREAMS_MAX_LEN: 50000
-
-      WORKER_STATSD_ADDR: statsd:8125
-      WORKER_STATSD_PREFIX: ticketsbot
-
-      WORKER_SENTRY_DSN: ${SENTRY_DSN}
-
-      EMOJI_ID: ${EMOJI_ID:-1327350136170479638}
-      EMOJI_OPEN: ${EMOJI_OPEN:-1327350149684400268}
-      EMOJI_OPENTIME: ${EMOJI_OPENTIME:-1327350161206153227}
-      EMOJI_CLOSE: ${EMOJI_CLOSE:-1327350171121614870}
-      EMOJI_CLOSETIME: ${EMOJI_CLOSETIME:-1327350182806949948}
-      EMOJI_REASON: ${EMOJI_REASON:-1327350192801972224}
-      EMOJI_SUBJECT: ${EMOJI_SUBJECT:-1327350205896458251}
-      EMOJI_TRANSCRIPT: ${EMOJI_TRANSCRIPT:-1327350249450111068}
-      EMOJI_CLAIM: ${EMOJI_CLAIM:-1327350259965235233}
-      EMOJI_PANEL: ${EMOJI_PANEL:-1327350268974600263}
-      EMOJI_RATING: ${EMOJI_RATING:-1327350278973952045}
-      EMOJI_STAFF: ${EMOJI_STAFF:-1327350290558746674}
-      EMOJI_THREAD: ${EMOJI_THREAD:-1327350300717355079}
-      EMOJI_BULLETLINE: ${EMOJI_BULLETLINE:-1327350311110574201}
-      EMOJI_PATREON: ${EMOJI_PATREON:-1327350319612690563}
-      EMOJI_DISCORD: ${EMOJI_DISCORD:-1327350329381228544}
-      EMOJI_LOGO: ${EMOJI_LOGO:-1421596160379850783}
     depends_on:
       postgres:
         condition: service_healthy
@@ -287,18 +227,15 @@ services:
     ports:
       - "8080:4000"
     environment:
-      RUST_LOG: trace
+      RUST_LOG: ${RUST_LOG:-info}
       server_addr: 0.0.0.0:4000
       public_bot_id: ${DISCORD_BOT_CLIENT_ID}
       public_public_key: ${DISCORD_BOT_PUBLIC_KEY}
-
       database_uri: postgres://postgres:${DATABASE_PASSWORD:-null}@${DATABASE_HOST:-postgres:5432}/ticketsbot
       database_threads: 4
-
       cache_uri: postgres://postgres:${CACHE_DATABASE_PASSWORD:-null}@${CACHE_DATABASE_HOST:-postgres-cache:5432}/botcache
       cache_threads: 4
-
-      worker_svc_uri: worker-interactions:4001 # becomes: http://{svc_uri}/interaction
+      worker_svc_uri: worker-interactions:4001
       shard_count: 1
     depends_on:
       postgres:
@@ -313,22 +250,19 @@ services:
     user: "${UID:-}:${GID:-}"
     container_name: sharder-main
     hostname: sharder-0
+    restart: unless-stopped
     ports:
       - "8092:8091"
     environment:
-      RUST_LOG: trace
-      # sharder_id: 0 # this is automatically set by the dash from the hostname
+      RUST_LOG: ${RUST_LOG:-info}
       sharder_total: 1
-
       redis_addr: ${REDIS_ADDR:-redis:6379}
       redis_password: ${REDIS_PASSWORD:-null}
       redis_threads: 2
       gateway_stream_max_len: 50000
-
       metrics_addr: 0.0.0.0:8091
-      sentry_dsn: ${SENTRY_DSN}
+      sentry_dsn: ${SENTRY_DSN:-}
       worker_svc_uri: worker-gateway:4001
-
       large_sharding_buckets: 1
       sharder_token: ${DISCORD_BOT_TOKEN}
       sharder_cluster_size: 1
@@ -346,12 +280,10 @@ services:
   cachesync:
     image: ${CACHESYNC_IMAGE:-ghcr.io/ticketsbot-cloud/cache-sync-service:27981175e6dacfa6fa2a5a3bcc795ff1f4aa3bec}
     user: "${UID:-}:${GID:-}"
-    restart: on-failure:3
     container_name: cachesync
-    # ports:
-    #   - '8091:8091' # metrics port
+    restart: on-failure:3
     environment:
-      RUST_LOG: trace
+      RUST_LOG: ${RUST_LOG:-info}
       workers: 1
       batch_size: 100
       redis_addr: ${REDIS_ADDR:-redis:6379}
@@ -370,17 +302,21 @@ services:
     networks:
       - app-network
 
+  # ============================================================================
+  # Dashboard (API + Frontend)
+  # ============================================================================
+
   api:
     image: ${API_IMAGE:-ghcr.io/ticketsbot-cloud/api:6cecee98a192c284f05cb708359b518117bfa8d2}
     user: "${UID:-}:${GID:-}"
-    restart: on-failure:10
     container_name: api
+    restart: on-failure:10
     ports:
       - "8082:8081"
     environment:
       SERVER_ADDR: 0.0.0.0:8081
       BASE_URL: ${DASHBOARD_URL:-http://localhost:5000}
-      MAIN_SITE: ${LANDING_PAGE_URL:-https://tickets.bot} # Home/Landing (used for /premium)
+      MAIN_SITE: ${LANDING_PAGE_URL:-https://tickets.bot}
       DATABASE_URI: "postgres://postgres:${DATABASE_PASSWORD:-null}@postgres/ticketsbot"
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-null}
@@ -399,11 +335,10 @@ services:
       CACHE_URI: postgres://postgres:${CACHE_DATABASE_PASSWORD:-null}@postgres-cache/botcache
       WHITELABEL_TOKEN_KEYS: ${WHITELABEL_TOKEN_KEYS}
       WHITELABEL_TOKEN_ACTIVE_KEY_VERSION: ${WHITELABEL_TOKEN_ACTIVE_KEY_VERSION:-1}
-      # Optional
       DISCORD_PROXY_URL: http-proxy:80
       METRIC_SERVER_ADDR: 0.0.0.0:8091
       OWNER: ${BOT_OWNER_ID:-0}
-      SENTRY_DSN: ${SENTRY_DSN}
+      SENTRY_DSN: ${SENTRY_DSN:-}
       LOG_ARCHIVER_URL: http://logarchiver:4000
       LOG_AES_KEY: ${ARCHIVER_AES_KEY}
       RENDER_SERVICE_URL: http://discord-chat-replica:8080
@@ -420,7 +355,8 @@ services:
 
   dashboard:
     build:
-      dockerfile: "./dashboard.Dockerfile"
+      context: .
+      dockerfile: ./docker/dashboard.Dockerfile
       args:
         GIT_URL: ${DASHBOARD_GIT_URL:-https://github.com/TicketsBot-cloud/dashboard}
         GIT_BRANCH: ${DASHBOARD_GIT_BRANCH:-master}
@@ -437,22 +373,28 @@ services:
         VITE_SENTRY_DSN: ${SENTRY_DSN:-}
     user: "${UID:-}:${GID:-}"
     container_name: dashboard
+    restart: unless-stopped
     ports:
       - "5000:5000"
     networks:
       - app-network
 
+  # ============================================================================
+  # Transcripts & Background Daemons
+  # ============================================================================
+
   logarchiver:
     image: ${LOGARCHIVER_IMAGE:-ghcr.io/ticketsbot-cloud/logarchiver:c3a59d7fbbc6739f20d2a5e9ffc0c98960ec4518}
     user: "${UID:-}:${GID:-}"
     container_name: logarchiver
+    restart: unless-stopped
     environment:
       ARCHIVER_ADDR: 0.0.0.0:4000
       S3_ACCESS: ${S3_ACCESS}
       S3_SECRET: ${S3_SECRET}
       S3_SECURE: ${S3_SECURE:-true}
       DEFAULT_BUCKET_ID: b77cc1a0-91ec-4d64-bb6d-21717737ea3c
-      SENTRY_DSN: "${SENTRY_DSN}"
+      SENTRY_DSN: "${SENTRY_DSN:-}"
       PRODUCTION_MODE: true
       ADMIN_AUTH_TOKEN: ${ARCHIVER_ADMIN_AUTH_TOKEN}
       DATABASE_URI: postgres://postgres:${ARCHIVE_DATABASE_PASSWORD:-null}@${ARCHIVE_DATABASE_HOST:-postgres-archive:5432}/archive
@@ -467,10 +409,21 @@ services:
       postgres-archive:
         condition: service_healthy
 
+  discord-chat-replica:
+    image: ${DISCORD_CHAT_REPLICA_IMAGE:-ghcr.io/ticketsbot-cloud/discord-chat-replica:d6350bf3c26b680efad7b823dd19e4d8fa37e6c2}
+    user: "${UID:-}:${GID:-}"
+    container_name: discord-chat-replica
+    restart: unless-stopped
+    environment:
+      PORT: 8080
+    networks:
+      - app-network
+
   autoclosedaemon:
     image: ${AUTOCLOSEDAEMON_IMAGE:-ghcr.io/ticketsbot-cloud/autoclosedaemon:defebdf2a95b27729ea203cc91253610202241e2}
     user: "${UID:-}:${GID:-}"
     container_name: autoclosedaemon
+    restart: unless-stopped
     environment:
       DATABASE_URI: postgres://postgres:${DATABASE_PASSWORD:-null}@${DATABASE_HOST:-postgres:5432}/ticketsbot
       DATABASE_THREADS: 4
@@ -479,14 +432,12 @@ services:
       REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-null}
       REDIS_THREADS: 4
-      SENTRY_DSN: ${SENTRY_DSN}
+      SENTRY_DSN: ${SENTRY_DSN:-}
       SWEEP_TIME: ${SWEEP_TIME:-10}
       BOT_TOKEN: ${DISCORD_BOT_TOKEN}
       PRODUCTION_MODE: true
       WHITELABEL_TOKEN_KEYS: ${WHITELABEL_TOKEN_KEYS}
       WHITELABEL_TOKEN_ACTIVE_KEY_VERSION: ${WHITELABEL_TOKEN_ACTIVE_KEY_VERSION:-1}
-    networks:
-      - app-network
     depends_on:
       postgres:
         condition: service_healthy
@@ -494,13 +445,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-
-  discord-chat-replica:
-    image: ${DISCORD_CHAT_REPLICA_IMAGE:-ghcr.io/ticketsbot-cloud/discord-chat-replica:d6350bf3c26b680efad7b823dd19e4d8fa37e6c2}
-    user: "${UID:-}:${GID:-}"
-    container_name: discord-chat-replica
-    environment:
-      PORT: 8080
     networks:
       - app-network
 
@@ -508,8 +452,9 @@ services:
     image: ${CATEGORY_UPDATE_PRODUCER_IMAGE:-ghcr.io/ticketsbot-cloud/category-update-producer:8dd0a872a350f23d0eebc8625fa6d227d0f74a9b}
     user: "${UID:-}:${GID:-}"
     container_name: category-update-producer
+    restart: unless-stopped
     environment:
-      SENTRY_DSN: ${SENTRY_DSN}
+      SENTRY_DSN: ${SENTRY_DSN:-}
       JSON_LOGS: false
       DATABASE_URI: postgres://postgres:${DATABASE_PASSWORD:-null}@${DATABASE_HOST:-postgres:5432}/ticketsbot
       REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
@@ -519,6 +464,185 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    networks:
+      - app-network
+
+  # ============================================================================
+  # Optional Profiles (enable via COMPOSE_PROFILES in .env or --profile <name>)
+  # ============================================================================
+
+  # Profile: minio (self-hosted S3 storage for transcripts)
+  minio:
+    profiles: ["minio"]
+    image: minio/minio:latest
+    container_name: minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET}
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - ./miniodata:/data
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  minio-setup:
+    profiles: ["minio"]
+    image: minio/mc:latest
+    container_name: minio-setup
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set myminio http://minio:9000 '${S3_ACCESS}' '${S3_SECRET}';
+      mc mb --ignore-existing myminio/'${S3_ARCHIVE_BUCKET:-archive}';
+      "
+    networks:
+      - app-network
+
+  # Profile: gdpr (/gdpr data export & deletion worker)
+  gdpr-worker:
+    profiles: ["gdpr"]
+    image: ${GDPR_WORKER_IMAGE:-ghcr.io/ticketsbot-cloud/gdpr-worker:318890c12526d476c6dcfd1c63eb0ddedde1bc53}
+    user: "${UID:-}:${GID:-}"
+    container_name: gdpr-worker
+    restart: unless-stopped
+    environment:
+      JSON_LOGS: false
+      LOG_LEVEL: info
+      MAX_CONCURRENCY: 1
+      MAX_RETRIES: 3
+      OWNER: ${BOT_OWNER_ID:-0}
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:5000}
+      DATABASE_HOST: ${DATABASE_HOST:-postgres:5432}
+      DATABASE_NAME: ticketsbot
+      DATABASE_USER: postgres
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-null}
+      DATABASE_THREADS: 4
+      CACHE_HOST: ${CACHE_DATABASE_HOST:-postgres-cache:5432}
+      CACHE_NAME: botcache
+      CACHE_USER: postgres
+      CACHE_PASSWORD: ${CACHE_DATABASE_PASSWORD:-null}
+      CACHE_THREADS: 4
+      REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+      REDIS_PASSWD: ${REDIS_PASSWORD:-null}
+      REDIS_THREADS: 4
+      ARCHIVER_URL: http://logarchiver:4000
+      ARCHIVER_AES_KEY: ${ARCHIVER_AES_KEY}
+      DISCORD_PROXY_URL: http-proxy:80
+      DISCORD_TOKEN: ${DISCORD_BOT_TOKEN}
+      S3_EXPORT_ENDPOINT: ${S3_EXPORT_ENDPOINT:-${S3_ENDPOINT:-}}
+      S3_EXPORT_REGION: ${S3_EXPORT_REGION:-}
+      S3_EXPORT_BUCKET: ${S3_EXPORT_BUCKET:-${S3_ARCHIVE_BUCKET:-archive}}
+      S3_EXPORT_ACCESS_KEY: ${S3_EXPORT_ACCESS_KEY:-${S3_ACCESS:-}}
+      S3_EXPORT_SECRET_KEY: ${S3_EXPORT_SECRET_KEY:-${S3_SECRET:-}}
+      S3_EXPORT_SECURE: ${S3_EXPORT_SECURE:-${S3_SECURE:-true}}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres-cache:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      logarchiver:
+        condition: service_healthy
+    networks:
+      - app-network
+
+  # Profile: cleanup (automatic purge of old transcripts & stale cache data)
+  data-removal-service:
+    profiles: ["cleanup"]
+    image: ${DATA_REMOVAL_IMAGE:-ghcr.io/ticketsbot-cloud/data-removal-service:635d718130b13575d5cd28843483548d57d0ebda}
+    user: "${UID:-}:${GID:-}"
+    container_name: data-removal-service
+    restart: unless-stopped
+    environment:
+      PRODUCTION_MODE: ${DATA_REMOVAL_PROD_MODE:-false}
+      DAEMON_MODE: ${DATA_REMOVAL_DAEMON_MODE:-true}
+      DAEMON_EXECUTION_FREQUENCY: ${DATA_REMOVAL_DAEMON_FREQUENCY:-1h}
+      CACHE_URI: postgres://postgres:${CACHE_DATABASE_PASSWORD:-null}@postgres-cache/botcache
+      DATABASE_URI: "postgres://postgres:${DATABASE_PASSWORD:-null}@postgres/ticketsbot"
+      QUERY_TIMEOUT: ${DATA_REMOVAL_TIMEOUT:-10m}
+      PURGE_THRESHOLD_DAYS: ${DATA_REMOVAL_THRESHOLD_DAYS:-30}
+    depends_on:
+      postgres:
+        condition: service_healthy
+        restart: true
+      postgres-cache:
+        condition: service_healthy
+    networks:
+      - app-network
+
+  clean-up-daemon:
+    profiles: ["cleanup"]
+    image: ${CLEANUPDAEMON_IMAGE:-ghcr.io/ticketsbot-cloud/cleanupdaemon:4d02abc1a042e342880c523b3e4f99af7ed1a7fb}
+    user: "${UID:-}:${GID:-}"
+    container_name: clean-up-daemon
+    restart: unless-stopped
+    environment:
+      DB_URI: "postgres://postgres:${DATABASE_PASSWORD:-null}@postgres/ticketsbot"
+      CACHE_URI: postgres://postgres:${CACHE_DATABASE_PASSWORD:-null}@postgres-cache/botcache
+      LOG_ARCHIVER_URI: http://logarchiver:4000
+      ONESHOT: ${CLEANUPDAEMON_ONESHOT:-false}
+      PRODUCTION_MODE: ${CLEANUPDAEMON_PROD_MODE:-false}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      MAIN_BOT_TOKEN: "${DISCORD_BOT_TOKEN}"
+      DISCORD_PROXY_URL: http-proxy:80
+      WHITELABEL_TOKEN_KEYS: ${WHITELABEL_TOKEN_KEYS}
+      WHITELABEL_TOKEN_ACTIVE_KEY_VERSION: ${WHITELABEL_TOKEN_ACTIVE_KEY_VERSION:-1}
+    depends_on:
+      postgres:
+        condition: service_healthy
+        restart: true
+      postgres-cache:
+        condition: service_healthy
+    networks:
+      - app-network
+
+  # Profile: server-counter (guild count HTTP endpoint + stats channel updater)
+  server-counter:
+    profiles: ["server-counter"]
+    image: ${SERVER_COUNTER_IMAGE:-ghcr.io/ticketsbot-cloud/server-counter:27981175e6dacfa6fa2a5a3bcc795ff1f4aa3bec}
+    user: "${UID:-}:${GID:-}"
+    container_name: server-counter
+    restart: unless-stopped
+    ports:
+      - "8089:8089"
+    environment:
+      SERVER_ADDR: 0.0.0.0:8089
+      CACHE_URI: postgres://postgres:${CACHE_DATABASE_PASSWORD:-null}@postgres-cache/botcache
+      REDIS_ADDR: ":${REDIS_PASSWORD:-null}@${REDIS_ADDR:-redis:6379}"
+    depends_on:
+      postgres-cache:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app-network
+
+  # Note: stats-channel-updater was removed from TicketsBot-cloud/tickets.rs CI builds,
+  # so the legacy ghcr.io/ticketsbot/statschannelupdater image is the only published tag.
+  stats-channel-updater:
+    profiles: ["server-counter"]
+    image: ${STATS_CHANNEL_UPDATER_IMAGE:-ghcr.io/ticketsbot/statschannelupdater:latest}
+    user: "${UID:-}:${GID:-}"
+    container_name: stats-channel-updater
+    restart: unless-stopped
+    environment:
+      SERVER_COUNTER_URL: ${STATS_CHANNEL_COUNTER_URL:-http://server-counter:8089/total}
+      DISCORD_TOKEN: ${DISCORD_BOT_TOKEN}
+      CHANNEL_ID: ${STATS_CHANNEL_ID:-}
+    depends_on:
+      - server-counter
     networks:
       - app-network
 
